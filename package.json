@@ -1,0 +1,70 @@
+{
+  "name": "@brishstack/cli",
+  "version": "0.0.0",
+  "description": "The unified CLI for BrishStack projects, templates, dev hub, diagnostics, icons, and themes.",
+  "keywords": [
+    "brishstack",
+    "cli",
+    "create-brishstack",
+    "scaffold",
+    "dev-server"
+  ],
+  "license": "MIT",
+  "author": "BrishStack",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BrishStack/cli.git"
+  },
+  "homepage": "https://docs.brishstack.com",
+  "bugs": {
+    "url": "https://github.com/BrishStack/cli/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "brishstack": "./dist/index.js",
+    "bstack": "./dist/index.js",
+    "create-brishstack": "./dist/create-bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./env": {
+      "types": "./dist/env.d.ts",
+      "default": "./dist/env.js"
+    },
+    "./pm": {
+      "types": "./dist/pm.d.ts",
+      "default": "./dist/pm.js"
+    },
+    "./resolve": {
+      "types": "./dist/resolve.d.ts",
+      "default": "./dist/resolve.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "biome lint .",
+    "check": "biome check --error-on-warnings ."
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.10.1",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
