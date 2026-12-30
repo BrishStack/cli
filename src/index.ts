@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
 import pc from 'picocolors';
@@ -16,23 +16,24 @@ Usage:
 Commands:
   create [dir]         Scaffold a new BrishStack project
   add [items...]       Add @brishstack/* packages or UI components
-  dev                  Start the interactive dev hub (Vite / press / css)
+  dev                  Start the project: Vite, press or css, with shortcuts
   doctor [--fix]       Inspect project health, versions, and config
   upgrade [--check]    Upgrade @brishstack/* packages in lockstep
   icons [query]        Search the 304 icons and 32 brand logos
   theme [action]       Manage UI themes (init / apply / import / studio)
   info [--json]        Show environment, PM, and installed package info
 
-Forwarded tool CLIs:
-  ui <args...>         Forward to bsui (@brishstack/ui)
-  css <args...>        Forward to bscss (@brishstack/css)
-  press <args...>      Forward to bspress (@brishstack/press)
-  compile <args...>    Forward to bsc (@brishstack/compiler)
+Commands of the packages in this project:
+  ui <args...>         Run bsui (@brishstack/ui)
+  css <args...>        Run bscss (@brishstack/css)
+  press <args...>      Run bspress (@brishstack/press)
+  compile <args...>    Run bsc (@brishstack/compiler)
 
 Global flags:
   -h, --help           Show help
+  -v, --version        Show the version
   -y, --yes            Accept defaults without prompting
-  --json               Emit machine-readable JSON output`;
+  --json               JSON output: create, add, dev, doctor, upgrade, icons, theme, info`;
 
 type CommandModule = { run: (argv: string[], cwd?: string) => Promise<number> };
 
@@ -83,11 +84,17 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     return 0;
   }
 
+  if (command === '--version' || command === '-v') {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    console.log(version);
+    return 0;
+  }
+
   if (command === 'info') return runInfo(rest, cwd);
 
   if (isForwardTarget(command)) return forward(command, rest, cwd);
 
-  if (command in COMMANDS) {
+  if (Object.hasOwn(COMMANDS, command)) {
     const mod = await COMMANDS[command as keyof typeof COMMANDS]();
     return mod.run(rest, cwd);
   }

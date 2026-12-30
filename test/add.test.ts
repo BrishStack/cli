@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyWiringChanges, classifyTargets, planConfigWiring, run } from '../src/commands/add.js';
+import { applyWiringChanges, classifyTargets, planConfigWiring, run, withNeighbours } from '../src/commands/add.js';
 
 const tempDirs: string[] = [];
 function makeTmp(): string {
@@ -48,14 +48,54 @@ describe('config auto-wiring', () => {
       jsxImportSource: '@brishstack/js',
     });
     const vite = readFileSync(join(root, 'vite.config.ts'), 'utf8');
-    expect(vite).toContain("import { css } from '@brishstack/css/vite';");
-    expect(vite).toContain('plugins: [css()]');
+    expect(vite).toContain("import { brishstackCss } from '@brishstack/css/vite';");
+    expect(vite).toContain('plugins: [brishstackCss()]');
     const css = readFileSync(join(root, 'src/app.css'), 'utf8');
     expect(css).toContain('@import "@brishstack/css";');
     expect(css).toContain('@import "@brishstack/ui/theme.css";');
 
     // Re-running plan is idempotent.
     expect(planConfigWiring(root, ['@brishstack/css', '@brishstack/ui'])).toEqual([]);
+  });
+});
+
+describe('a project of another framework', () => {
+  it('gets the plugin of css, and keeps its own JSX', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { react: '^19.0.0' } }));
+    writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }));
+    writeFileSync(join(root, 'vite.config.ts'), 'export default { plugins: [react()] };\n');
+    const changes = planConfigWiring(root, ['@brishstack/css', '@brishstack/primitives', '@brishstack/compiler']);
+    expect(changes.map(({ file }) => file)).toEqual(['vite.config.ts']);
+    expect(changes[0]?.after).toBe(
+      "import { brishstackCss } from '@brishstack/css/vite';\nexport default { plugins: [brishstackCss(), react()] };\n",
+    );
+  });
+});
+
+describe('config that is right already', () => {
+  it('leaves a tsconfig on our preset alone', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ extends: '@brishstack/tsconfig', include: ['src'] }));
+    expect(planConfigWiring(root, ['@brishstack/js'])).toEqual([]);
+  });
+
+  it('puts the theme of ui after css, wherever css is', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'app.css'), '/* ours */\n@import "@brishstack/css";\nbody {}\n');
+    expect(planConfigWiring(root, ['@brishstack/ui']).map(({ after }) => after)).toEqual([
+      '/* ours */\n@import "@brishstack/css";\n@import "@brishstack/ui/theme.css";\nbody {}\n',
+    ]);
+  });
+});
+
+describe('withNeighbours', () => {
+  it('names for pnpm and Yarn what an app imports beside a package', () => {
+    expect(withNeighbours(['@brishstack/primitives'], 'npm', false)).toEqual(['@brishstack/primitives']);
+    expect(withNeighbours(['@brishstack/primitives'], 'pnpm', false)).toEqual(
+      ['primitives', 'js', 'signals', 'web'].map((name) => `@brishstack/${name}`),
+    );
+    expect(withNeighbours(['@brishstack/primitives'], 'pnpm', true)).toEqual(['@brishstack/primitives']);
   });
 });
 

@@ -1,17 +1,14 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { confirm, isCancel } from '@clack/prompts';
 import pc from 'picocolors';
 import { header, isInteractive, printJson } from '../env.js';
-import { type CommandSpec, detectPM, formatCommand, type PackageManager, upgradeCommand } from '../pm.js';
-import { readInstalledVersion } from '../resolve.js';
+import { type CommandSpec, detectPM, formatCommand, type PackageManager, runCommand, upgradeCommands } from '../pm.js';
+import { readInstalledVersion, readPackageJson } from '../resolve.js';
 
 export interface UpgradePackage {
   name: string;
   spec: string;
-  installed?: string;
+  installed: string | undefined;
   kind: 'dependencies' | 'devDependencies';
 }
 
@@ -24,41 +21,15 @@ export interface UpgradePlan {
 /** Build a lockstep upgrade plan for all installed `@brishstack/*` packages. */
 export function buildUpgradePlan(cwd: string): UpgradePlan {
   const pm = detectPM(cwd);
-  const pkgPath = join(cwd, 'package.json');
-  if (!existsSync(pkgPath)) {
-    return { pm, packages: [], commands: [] };
-  }
-
-  let pkg: {
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-  };
-  try {
-    pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as typeof pkg;
-  } catch {
-    return { pm, packages: [], commands: [] };
-  }
-
-  const packages: UpgradePackage[] = [];
-  const prodNames: string[] = [];
-  const devNames: string[] = [];
-
-  for (const [name, spec] of Object.entries(pkg.dependencies ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-    if (!name.startsWith('@brishstack/')) continue;
-    packages.push({ name, spec, installed: readInstalledVersion(name, cwd), kind: 'dependencies' });
-    prodNames.push(name);
-  }
-  for (const [name, spec] of Object.entries(pkg.devDependencies ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-    if (!name.startsWith('@brishstack/')) continue;
-    packages.push({ name, spec, installed: readInstalledVersion(name, cwd), kind: 'devDependencies' });
-    devNames.push(name);
-  }
-
-  const commands: CommandSpec[] = [];
-  if (prodNames.length > 0) commands.push(upgradeCommand(pm, prodNames));
-  if (devNames.length > 0) commands.push(upgradeCommand(pm, devNames));
-
-  return { pm, packages, commands };
+  const pkg = readPackageJson(cwd);
+  const packages = (['dependencies', 'devDependencies'] as const).flatMap((kind) =>
+    Object.entries(pkg?.[kind] ?? {})
+      .filter(([name]) => name.startsWith('@brishstack/'))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, spec]): UpgradePackage => ({ name, spec, installed: readInstalledVersion(name, cwd), kind })),
+  );
+  const names = (kind: UpgradePackage['kind']) => packages.filter((each) => each.kind === kind).map(({ name }) => name);
+  return { pm, packages, commands: upgradeCommands(pm, names('dependencies'), names('devDependencies')) };
 }
 
 const USAGE = `${header('upgrade')}
@@ -144,8 +115,8 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
 
   if (shouldRun) {
     for (const spec of plan.commands) {
-      const result = spawnSync(spec.cmd, spec.args, { cwd, stdio: 'inherit' });
-      if ((result.status ?? 1) !== 0) return result.status ?? 1;
+      const status = runCommand(spec, cwd);
+      if (status !== 0) return status;
     }
   }
   return 0;

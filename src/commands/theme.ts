@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { isCancel, select } from '@clack/prompts';
+import { isCancel, select, text } from '@clack/prompts';
 import pc from 'picocolors';
 import { header, isInteractive, printJson } from '../env.js';
 import { KNOWN_CLIS, runTargetCli } from '../resolve.js';
@@ -59,13 +59,21 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
       message: 'Choose a theme action',
       options: [
         { value: 'init', label: 'init', hint: 'Add @brishstack/ui theme to this project' },
-        { value: 'apply', label: 'apply', hint: 'Apply a theme preset code' },
+        { value: 'apply', label: 'apply', hint: 'Apply a theme code' },
         { value: 'import', label: 'import', hint: 'Import a shadcn stylesheet theme' },
         { value: 'studio', label: 'studio', hint: `Open ${THEME_BUILDER_URL}` },
       ],
     });
     if (isCancel(chosen)) return 0;
     action = chosen;
+    if (chosen === 'apply' || chosen === 'import') {
+      const given = await text({
+        message: chosen === 'apply' ? 'Theme code, from the Theme Builder' : 'The stylesheet with the shadcn theme',
+        validate: (value) => (value?.trim() ? undefined : 'Please enter one.'),
+      });
+      if (isCancel(given)) return 0;
+      rest.push(given.trim());
+    }
   }
 
   if (action === 'studio') {
@@ -81,7 +89,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
   }
 
   if (action === 'init' || action === 'apply' || action === 'import') {
-    return await runTargetCli(KNOWN_CLIS.ui, [action, ...rest], { cwd });
+    return runTargetCli(KNOWN_CLIS.ui, [action, ...rest], cwd);
   }
 
   console.error(`Unknown theme action "${action}". Use: init, apply, import, or studio.`);

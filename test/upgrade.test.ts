@@ -37,8 +37,10 @@ describe('upgrade', () => {
     expect(plan.pm).toBe('pnpm');
     expect(plan.packages.map((p) => p.name)).toEqual(['@brishstack/js', '@brishstack/signals', '@brishstack/compiler']);
     expect(plan.commands).toEqual([
-      { cmd: 'pnpm', args: ['up', '@brishstack/js@latest', '@brishstack/signals@latest'] },
-      { cmd: 'pnpm', args: ['up', '@brishstack/compiler@latest'] },
+      {
+        cmd: 'pnpm',
+        args: ['update', '@brishstack/js@latest', '@brishstack/signals@latest', '@brishstack/compiler@latest'],
+      },
     ]);
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(pkgText);
   });

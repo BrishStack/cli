@@ -1,11 +1,18 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { basename, join } from 'node:path';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 import pc from 'picocolors';
 import { header, isInteractive, printJson } from '../env.js';
-import { type CommandSpec, detectPM, formatCommand, runBinCommand } from '../pm.js';
-import { KNOWN_CLIS, runTargetCli } from '../resolve.js';
+import { type CommandSpec, detectPM, formatCommand, installCommand } from '../pm.js';
+import {
+  KNOWN_CLIS,
+  type PackageTarget,
+  readDeps,
+  readPackageJson,
+  resolveCliEntry,
+  runTargetCli,
+} from '../resolve.js';
 
 export type ProjectType = 'docs' | 'app' | 'css' | 'unknown';
 
@@ -22,63 +29,41 @@ export const DEV_SHORTCUTS: readonly DevShortcut[] = [
   { key: 't', label: 'theme' },
   { key: 'i', label: 'icons' },
   { key: 'd', label: 'doctor' },
-  { key: 'c', label: 'CSS' },
+  { key: 'c', label: 'CSS components' },
   { key: 'r', label: 'restart' },
   { key: '?', label: 'help' },
   { key: 'q', label: 'quit' },
 ];
 
 export interface DevOptions {
-  port?: string;
-  host?: string;
+  port: string | undefined;
+  host: string | undefined;
   open: boolean;
   help: boolean;
   json: boolean;
 }
 
-const PRESS_CONFIGS = ['press.config.ts', 'press.config.js', 'press.config.mjs', 'press.config.cjs'];
-const VITE_CONFIGS = ['vite.config.ts', 'vite.config.js', 'vite.config.mjs', 'vite.config.cjs'];
-const CSS_FILES = ['styles.css', 'style.css', 'src/styles.css', 'src/style.css', 'src/index.css'];
+const VITE: PackageTarget = { pkg: 'vite', bin: 'vite', dev: true };
+const ENDINGS = ['ts', 'mts', 'js', 'mjs', 'cjs'];
+const hasConfig = (cwd: string, name: string) => ENDINGS.some((end) => existsSync(join(cwd, `${name}.config.${end}`)));
 
-interface PackageJsonShape {
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  scripts?: Record<string, string>;
-}
-
-function readPackageJson(cwd: string): PackageJsonShape | undefined {
-  const pkgPath = join(cwd, 'package.json');
-  if (!existsSync(pkgPath)) return undefined;
-  try {
-    return JSON.parse(readFileSync(pkgPath, 'utf8')) as PackageJsonShape;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Detect the BrishStack project type from config files and `package.json`. */
+/** What kind of project a folder has, from its settings files and `package.json`. */
 export function detectProjectType(cwd: string = process.cwd()): ProjectType {
-  const pkg = readPackageJson(cwd);
-  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
-
-  if (PRESS_CONFIGS.some((file) => existsSync(join(cwd, file))) || '@brishstack/press' in deps) {
-    return 'docs';
-  }
-  if (
-    VITE_CONFIGS.some((file) => existsSync(join(cwd, file))) ||
-    'vite' in deps ||
-    '@brishstack/js' in deps ||
-    '@brishstack/ui' in deps ||
-    '@brishstack/router' in deps ||
-    '@brishstack/primitives' in deps ||
-    pkg?.scripts?.dev
-  ) {
-    return 'app';
-  }
-  if ('@brishstack/css' in deps || CSS_FILES.some((file) => existsSync(join(cwd, file)))) {
-    return 'css';
-  }
+  const deps = readDeps(cwd);
+  if (hasConfig(cwd, 'press') || '@brishstack/press' in deps) return 'docs';
+  if (hasConfig(cwd, 'vite') || 'vite' in deps) return 'app';
+  if ('@brishstack/css' in deps) return 'css';
   return 'unknown';
+}
+
+/** What `bscss` is given: as the project's own `dev` script has it, else the first stylesheet that imports `css`. */
+function cssArgs(cwd: string): string[] | undefined {
+  const own = /^bscss\s+(.+)$/.exec(readPackageJson(cwd)?.scripts?.dev?.trim() ?? '')?.[1];
+  if (own) return own.split(/\s+/);
+  const file = ['app', 'index', 'styles', 'style']
+    .flatMap((name) => [`src/${name}.css`, `${name}.css`])
+    .find((path) => existsSync(join(cwd, path)) && readFileSync(join(cwd, path), 'utf8').includes('@brishstack/css'));
+  return file ? ['build', file, '-o', `dist/${basename(file)}`, '--watch'] : undefined;
 }
 
 /** Parse CLI flags for `dev`. */
@@ -104,28 +89,17 @@ export function parseDevArgs(argv: string[]): DevOptions {
   };
 }
 
-/** Resolve the underlying dev-server command spec for the detected project type. */
-export function resolveDevCommand(
+/** The tool that shows a project of this kind, and what it is given. */
+export function resolveDevTool(
   type: ProjectType,
   cwd: string = process.cwd(),
-  options?: Partial<DevOptions>,
-): CommandSpec | undefined {
-  const pm = detectPM(cwd);
-  const serverFlags: string[] = [];
-  if (options?.port) serverFlags.push('--port', options.port);
-  if (options?.host) serverFlags.push('--host', options.host);
-  if (options?.open) serverFlags.push('--open');
-
-  switch (type) {
-    case 'docs':
-      return runBinCommand(pm, 'bspress', ['dev', ...serverFlags]);
-    case 'app':
-      return runBinCommand(pm, 'vite', serverFlags);
-    case 'css':
-      return runBinCommand(pm, 'bscss', ['--watch']);
-    default:
-      return undefined;
-  }
+  { port, host, open }: Partial<DevOptions> = {},
+): { target: PackageTarget; args: string[] } | undefined {
+  const server = [...(port ? ['--port', port] : []), ...(host ? ['--host', host] : [])];
+  if (type === 'docs') return { target: KNOWN_CLIS.press, args: ['dev', ...server] };
+  if (type === 'app') return { target: VITE, args: [...server, ...(open ? ['--open'] : [])] };
+  const args = type === 'css' ? cssArgs(cwd) : undefined;
+  return args && { target: KNOWN_CLIS.css, args };
 }
 
 /** Parse a raw stdin keypress chunk into a dev-hub shortcut key, or `null` if unrecognized. */
@@ -156,7 +130,7 @@ export function formatDevHelp(): string {
     `${pc.bold('Options:')}`,
     '  -p, --port <port>   Port to pass to the dev server',
     '      --host <host>   Host to bind to',
-    '      --open          Open the browser automatically',
+    '      --open          Open the browser (apps with Vite)',
     '      --json          Print detected project/command info as JSON and exit',
     '  -h, --help          Show this help message',
     '',
@@ -164,12 +138,6 @@ export function formatDevHelp(): string {
     ...DEV_SHORTCUTS.map(({ key, label }) => `  ${pc.cyan(key)}  ${label}`),
   ];
   return lines.join('\n');
-}
-
-function defaultUrlFor(type: ProjectType, options: DevOptions): string {
-  const host = options.host && options.host !== '0.0.0.0' ? options.host : 'localhost';
-  const port = options.port ?? (type === 'docs' ? '4173' : '5173');
-  return `http://${host}:${port}`;
 }
 
 function openBrowser(url: string): void {
@@ -180,13 +148,19 @@ function openBrowser(url: string): void {
   child.unref();
 }
 
-function spawnServer(spec: CommandSpec, cwd: string): ChildProcess {
+/** Not through `npx`: a stop would then end `npx`, and leave the server running. */
+function spawnServer(spec: CommandSpec, cwd: string, isHub = false): ChildProcess {
   return spawn(spec.cmd, spec.args, {
     cwd,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
+    // In the hub the keys are ours: Vite listens for some of the same ones.
+    stdio: isHub ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    env: isHub ? { FORCE_COLOR: '1', ...process.env } : process.env,
   });
 }
+
+/** The first address in what a server says. */
+export const findUrl = (text: string): string | undefined =>
+  /https?:\/\/[^\s]+/.exec(stripVTControlCharacters(text))?.[0];
 
 function stopChild(child: ChildProcess | undefined): void {
   if (!child || child.exitCode !== null || child.killed) return;
@@ -213,13 +187,13 @@ async function runSiblingCommand(name: 'add' | 'doctor' | 'icons' | 'theme', cwd
 
 export interface DevDispatchContext {
   cwd: string;
-  type: ProjectType;
-  options: DevOptions;
+  /** Where the server said it is. */
+  url?: string | undefined;
   restart: () => void;
   quit: () => void;
   open?: (url: string) => void;
   runCommand?: (name: 'add' | 'doctor' | 'icons' | 'theme', cwd: string) => Promise<void>;
-  runCss?: (cwd: string) => Promise<void>;
+  runCss?: (cwd: string) => void;
   print?: (text: string) => void;
 }
 
@@ -227,12 +201,14 @@ export interface DevDispatchContext {
 export async function dispatchShortcut(key: DevShortcutKey, ctx: DevDispatchContext): Promise<void> {
   const print = ctx.print ?? ((text: string) => console.log(text));
   switch (key) {
-    case 'o': {
-      const url = defaultUrlFor(ctx.type, ctx.options);
-      print(pc.dim(`Opening ${url}...`));
-      (ctx.open ?? openBrowser)(url);
+    case 'o':
+      if (!ctx.url) {
+        print(pc.dim('There is no address to open.'));
+        return;
+      }
+      print(pc.dim(`Opening ${ctx.url}...`));
+      (ctx.open ?? openBrowser)(ctx.url);
       return;
-    }
     case 'a':
       await (ctx.runCommand ?? runSiblingCommand)('add', ctx.cwd);
       return;
@@ -246,8 +222,7 @@ export async function dispatchShortcut(key: DevShortcutKey, ctx: DevDispatchCont
       await (ctx.runCommand ?? runSiblingCommand)('doctor', ctx.cwd);
       return;
     case 'c':
-      if (ctx.runCss) await ctx.runCss(ctx.cwd);
-      else await runTargetCli(KNOWN_CLIS.css, ['--help'], { cwd: ctx.cwd });
+      (ctx.runCss ?? ((cwd) => runTargetCli(KNOWN_CLIS.css, ['list', '--components'], cwd)))(ctx.cwd);
       return;
     case 'r':
       print(pc.dim('Restarting dev server...'));
@@ -271,27 +246,31 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
   }
 
   const type = detectProjectType(cwd);
-  const spec = resolveDevCommand(type, cwd, options);
+  const tool = resolveDevTool(type, cwd, options);
+  const command = tool ? [tool.target.bin, ...tool.args].join(' ') : null;
 
   if (options.json) {
-    printJson({
-      type,
-      cwd,
-      command: spec ? formatCommand(spec) : null,
-      spec: spec ?? null,
-    });
-    return spec ? 0 : 1;
+    printJson({ type, cwd, command });
+    return tool ? 0 : 1;
   }
 
-  if (!spec) {
-    console.error(pc.red('Could not detect a BrishStack, Vite, Press, or CSS project in this directory.'));
+  if (!tool) {
+    console.error(pc.red('There is no app with Vite, press site or stylesheet of @brishstack/css in this folder.'));
     console.error(pc.dim('Create one with: brishstack create'));
     return 1;
   }
+  const { entryPath } = resolveCliEntry(tool.target, cwd);
+  if (!entryPath) {
+    const { pkg, dev } = tool.target;
+    const install = formatCommand(installCommand(detectPM(cwd), pkg in readDeps(cwd) ? [] : [pkg], dev));
+    console.error(pc.red(`${pkg} is not installed here. Run: ${install}`));
+    return 1;
+  }
+  const spec: CommandSpec = { cmd: process.execPath, args: [entryPath, ...tool.args] };
 
   const interactive = isInteractive({ json: options.json });
   if (!interactive) {
-    console.log(`${header('dev')} ${pc.dim(`(${type}: ${formatCommand(spec)})`)}`);
+    console.log(`${header('dev')} ${pc.dim(`(${type}: ${command})`)}`);
     return await new Promise<number>((resolve) => {
       const child = spawnServer(spec, cwd);
       const onSignal = (signal: NodeJS.Signals) => {
@@ -319,7 +298,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     });
   }
 
-  console.log(`${header('dev')} ${pc.dim(`(${type}: ${formatCommand(spec)})`)}`);
+  console.log(`${header('dev')} ${pc.dim(`(${type}: ${command})`)}`);
   console.log(formatShortcutBar());
 
   const wasRaw = Boolean(process.stdin.isRaw);
@@ -330,6 +309,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
   };
 
   let child: ChildProcess | undefined;
+  let url: string | undefined;
   let restarting = false;
   let closing = false;
   let busy = false;
@@ -352,7 +332,11 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
   };
 
   const startChild = () => {
-    child = spawnServer(spec, cwd);
+    child = spawnServer(spec, cwd, true);
+    child.stdout?.on('data', (part: Buffer) => {
+      process.stdout.write(part);
+      url ??= findUrl(part.toString());
+    });
     child.on('error', (error) => {
       console.error(pc.red(`Failed to start dev server: ${error.message}`));
       finish(1);
@@ -368,6 +352,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
   };
 
   const restart = () => {
+    url = undefined;
     restarting = true;
     stopChild(child);
     if (!child || child.exitCode !== null) {
@@ -392,8 +377,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     if (needsPrompt) setRaw(false);
     void dispatchShortcut(key, {
       cwd,
-      type,
-      options,
+      url,
       restart,
       quit: () => finish(0),
     })
@@ -404,6 +388,8 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
         busy = false;
         if (!closing) {
           if (needsPrompt) setRaw(true);
+          // A prompt that ends pauses the input, and with it our keys.
+          process.stdin.resume();
           console.log(formatShortcutBar());
         }
       });

@@ -35,7 +35,7 @@ describe('doctor', () => {
           '@brishstack/css': '0.1.0',
           '@brishstack/ui': '0.1.0',
         },
-        devDependencies: { vite: '8.0.0' },
+        devDependencies: { '@brishstack/compiler': '0.1.0', vite: '8.0.0' },
       }),
       'tsconfig.json': JSON.stringify({
         compilerOptions: { jsx: 'react', jsxImportSource: 'react' },
@@ -57,6 +57,7 @@ describe('doctor', () => {
     const dir = makeTemp({
       'package.json': JSON.stringify({
         dependencies: { '@brishstack/js': '0.1.0', '@brishstack/signals': '0.1.0' },
+        devDependencies: { '@brishstack/compiler': '0.1.0' },
       }),
       'tsconfig.json': JSON.stringify({
         compilerOptions: { target: 'ES2022', jsxImportSource: 'preact' },
@@ -103,5 +104,25 @@ describe('doctor', () => {
 
     const code = await run(['--json'], dir);
     expect(code).toBe(0);
+  });
+
+  it('asks press for Vite 8, and leaves a tsconfig on our preset alone', () => {
+    const dir = makeTemp({
+      'package.json': JSON.stringify({
+        devDependencies: { '@brishstack/press': '^0.1.0', '@brishstack/compiler': '^0.1.0', vite: '^7.0.0' },
+      }),
+      'tsconfig.json': JSON.stringify({ extends: '@brishstack/tsconfig' }),
+    });
+    const { checks, fixed } = runDoctor(dir, { fix: true });
+    expect(checks.filter(({ level }) => level !== 'ok').map(({ id }) => id)).toContain('vite');
+    expect(checks.find(({ id }) => id === 'tsconfig')?.level).toBe('ok');
+    expect(fixed).toEqual([]);
+  });
+
+  it('says that ui does not go inside another framework', () => {
+    const dir = makeTemp({
+      'package.json': JSON.stringify({ dependencies: { '@brishstack/ui': '^0.1.0', react: '^19.0.0' } }),
+    });
+    expect(runDoctor(dir).checks.find(({ id }) => id === 'framework')?.fix).toContain('@brishstack/primitives');
   });
 });

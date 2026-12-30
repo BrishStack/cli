@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import pc from 'picocolors';
 import { header, printJson } from '../env.js';
-import { readInstalledVersion } from '../resolve.js';
+import { otherFramework, readInstalledVersion } from '../resolve.js';
 
 export type CheckLevel = 'ok' | 'warn' | 'error';
 
@@ -91,15 +91,18 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
   const fixed: string[] = [];
 
   // 1. Node.js version
-  const nodeMajor = parseMajor(process.versions.node) ?? 0;
-  if (nodeMajor >= 22) {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+  const deps = collectDeps(readJson<Parameters<typeof collectDeps>[0]>(join(cwd, 'package.json')) ?? {});
+  const isPress = Boolean(deps['@brishstack/press']);
+  const needed = isPress ? '22.12' : '22';
+  if (major > 22 || (major === 22 && (!isPress || minor >= 12))) {
     checks.push({ id: 'node', level: 'ok', message: `Node.js ${process.versions.node}` });
   } else {
     checks.push({
       id: 'node',
       level: 'error',
-      message: `Node.js ${process.versions.node} is older than required >= 22`,
-      fix: 'Upgrade Node.js to version 22 or newer.',
+      message: `Node.js ${process.versions.node} is older than required >= ${needed}`,
+      fix: `Upgrade Node.js to version ${needed} or newer.`,
     });
   }
 
@@ -121,7 +124,6 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
     return { ok: summary.error === 0, cwd, checks, fixed, summary };
   }
 
-  const deps = collectDeps(pkg);
   const brishPkgs = Object.keys(deps)
     .filter((name) => name.startsWith('@brishstack/'))
     .sort();
@@ -173,20 +175,20 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
   if (viteSpec) {
     const installedVite = readInstalledVersion('vite', cwd) ?? viteSpec;
     const major = parseMajor(installedVite);
-    if (major !== undefined && major >= 5) {
+    if (major !== undefined && major >= (isPress ? 8 : 5)) {
       checks.push({ id: 'vite', level: 'ok', message: `Vite ${installedVite}` });
     } else {
       checks.push({
         id: 'vite',
         level: 'warn',
-        message: `Vite ${installedVite} may be too old (recommended >= 5)`,
+        message: `Vite ${installedVite} may be too old (needed: ${isPress ? 8 : 5} or newer)`,
         fix: 'Upgrade Vite to a supported version.',
       });
     }
   }
 
   // 4. tsconfig.json JSX config check (+ safe --fix)
-  const usesJsx = Boolean(deps['@brishstack/js'] || deps['@brishstack/compiler']);
+  const usesJsx = Boolean(deps['@brishstack/compiler']);
   const tsconfigPath = join(cwd, 'tsconfig.json');
   if (usesJsx) {
     if (!existsSync(tsconfigPath)) {
@@ -194,10 +196,12 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
         id: 'tsconfig',
         level: 'warn',
         message: 'No tsconfig.json found (needed for JSX types)',
-        fix: 'Create tsconfig.json with "jsx": "preserve" and "jsxImportSource": "@brishstack/js".',
+        fix: 'Run: npm install -D @brishstack/tsconfig, and make a tsconfig.json with { "extends": "@brishstack/tsconfig" }.',
       });
     } else {
-      const tsconfig = readJson<{ compilerOptions?: Record<string, unknown> }>(tsconfigPath);
+      const tsconfig = readJson<{ extends?: string | string[]; compilerOptions?: Record<string, unknown> }>(
+        tsconfigPath,
+      );
       if (!tsconfig) {
         checks.push({
           id: 'tsconfig',
@@ -206,8 +210,9 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
         });
       } else {
         const opts = tsconfig.compilerOptions ?? {};
-        const importSource = opts.jsxImportSource;
-        const jsx = opts.jsx;
+        const isPreset = [tsconfig.extends].flat().some((name) => name?.startsWith('@brishstack/tsconfig'));
+        const importSource = opts.jsxImportSource ?? (isPreset ? '@brishstack/js' : undefined);
+        const jsx = opts.jsx ?? (isPreset ? 'react-jsx' : undefined);
         if (importSource === '@brishstack/js' && (jsx === 'preserve' || jsx === 'react-jsx')) {
           checks.push({ id: 'tsconfig', level: 'ok', message: 'tsconfig.json JSX configured for @brishstack/js' });
         } else if (options.fix) {
@@ -267,7 +272,7 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
     const cssFiles = findCssFiles(cwd);
     const contents = cssFiles.map((file) => readFileSync(file, 'utf8'));
     const hasCssImport = contents.some((text) => CSS_IMPORT.test(text));
-    const hasThemeMarker = contents.some((text) => THEME_MARKER.test(text));
+    const hasTheme = contents.some((text) => text.includes('@brishstack/ui/theme.css') || THEME_MARKER.test(text));
 
     if (!hasCssImport && deps['@brishstack/css']) {
       checks.push({
@@ -281,18 +286,28 @@ export function runDoctor(cwd: string, options: { fix?: boolean } = {}): DoctorR
     }
 
     if (deps['@brishstack/ui']) {
-      if (hasThemeMarker) {
-        checks.push({ id: 'ui-theme', level: 'ok', message: 'Found bsui theme marker in stylesheet' });
+      if (hasTheme) {
+        checks.push({ id: 'ui-theme', level: 'ok', message: 'Found the theme of @brishstack/ui in a stylesheet' });
       } else {
         checks.push({
           id: 'ui-theme',
           level: 'warn',
-          message: 'No bsui theme marker found in CSS',
+          message: 'No stylesheet has the theme of @brishstack/ui',
           fix: 'Run: bstack theme init',
         });
       }
     }
   }
+
+  // 7. `primitives` and `router` have parts for other frameworks, `ui` has not
+  const framework = otherFramework(cwd);
+  if (framework && deps['@brishstack/ui'])
+    checks.push({
+      id: 'framework',
+      level: 'warn',
+      message: `@brishstack/ui does not go inside ${framework} components`,
+      fix: `Take @brishstack/primitives there. It has parts for ${framework}.`,
+    });
 
   const summary = summarize(checks);
   return { ok: summary.error === 0, cwd, checks, fixed, summary };

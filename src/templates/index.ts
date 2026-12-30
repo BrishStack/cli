@@ -76,37 +76,42 @@ export const EXTRAS: readonly ExtraMeta[] = [
   {
     name: 'icons',
     label: 'Icons',
-    hint: '@brishstack/icons (304 icons + 32 brand logos)',
+    hint: '@brishstack/icons (icons and brand logos)',
     packages: ['@brishstack/icons'],
   },
   {
     name: 'store',
-    label: 'Signals / Store',
-    hint: '@brishstack/signals for fine-grained state',
-    packages: ['@brishstack/signals'],
+    label: 'Store',
+    hint: '@brishstack/store for state shared by many components',
+    packages: ['@brishstack/store'],
   },
 ];
 
+/** Every colour of `@brishstack/ui`, each as the code that `bsui` reads. */
 export const THEME_COLORS = [
-  { value: 'black', label: 'Black (default)' },
-  { value: 'jade', label: 'Jade' },
-  { value: 'cobalt', label: 'Cobalt' },
-  { value: 'iris', label: 'Iris' },
-  { value: 'chili', label: 'Chili' },
-  { value: 'mango', label: 'Mango' },
-  { value: 'plum', label: 'Plum' },
-  { value: 'river', label: 'River' },
-  { value: 'lagoon', label: 'Lagoon' },
-  { value: 'moss', label: 'Moss' },
+  { value: 'black', label: 'Black (default)', code: 'fcrVm_JkVs35Bwu-' },
+  { value: 'chili', label: 'Chili', code: 'BHy2cuPyBmLxdkO7' },
+  { value: 'clay', label: 'Clay', code: 'UAnidh5-kNMVflMo' },
+  { value: 'mango', label: 'Mango', code: 'b6jqYtNqLZg1DfmK' },
+  { value: 'turmeric', label: 'Turmeric', code: 'ZIMQcK9fHh13gPs1' },
+  { value: 'moss', label: 'Moss', code: 'GvqLl-JafMjzb1VE' },
+  { value: 'leaf', label: 'Leaf', code: 'QW2iAdZu2w9B9fNu' },
+  { value: 'jade', label: 'Jade', code: 'Wtl6h3w3ZESGYE3q' },
+  { value: 'lagoon', label: 'Lagoon', code: 'AJ91tV0Ny1-Icfqn' },
+  { value: 'river', label: 'River', code: 'Ub02G2c65o4-yF8c' },
+  { value: 'cobalt', label: 'Cobalt', code: 'eZv5g_0nPcoCXKL2' },
+  { value: 'dusk', label: 'Dusk', code: 'W5Q3Acj2_QW0c6Yz' },
+  { value: 'iris', label: 'Iris', code: 'fDlvK3APGEbqHe-F' },
+  { value: 'plum', label: 'Plum', code: 'By8DQAtCdRFg30eK' },
+  { value: 'orchid', label: 'Orchid', code: 'eg1FclZa6_CjhA13' },
+  { value: 'lotus', label: 'Lotus', code: 'bkmgGZ-dMs9EhALk' },
 ] as const;
 
 export interface TemplateRenderOptions {
   name: string;
   template: TemplateName;
   extras?: ExtraName[];
-  themeColor?: string;
   themeRadius?: number;
-  themeCode?: string;
 }
 
 const TEMPLATE_SET = new Set<string>(TEMPLATES.map((t) => t.name));
@@ -129,6 +134,9 @@ function toPackageName(name: string): string {
   return cleaned || 'brishstack-app';
 }
 
+/** The folder name in a page, without what HTML and JSX would read as code. */
+const toTitle = (name: string) => name.replace(/[<>{}&"'`\\]/g, '') || 'BrishStack app';
+
 function uniqueSorted(values: string[]): string[] {
   return [...new Set(values)].sort();
 }
@@ -142,19 +150,27 @@ function collectExtraPackages(extras: ExtraName[]): string[] {
   return uniqueSorted(pkgs);
 }
 
+/** What a new project asks for of ours: this version or a later fix, not a later minor one, which may break. */
+const OURS = '^0.1.0';
+const TOOLS = { '@brishstack/tsconfig': '^0.1.1', typescript: '^7.0.0', vite: '^8.0.0' };
+
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+const sorted = (deps: Record<string, string>) =>
+  Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b)));
+
+const APP_TSCONFIG = json({
+  extends: '@brishstack/tsconfig',
+  compilerOptions: { types: ['vite/client'], noEmit: true },
+  include: ['src'],
+});
+
 const GITIGNORE = `node_modules
 dist
 .DS_Store
 *.log
 `;
 
-function renderApp({
-  name,
-  extras = [],
-  themeColor,
-  themeRadius,
-  themeCode,
-}: TemplateRenderOptions): Record<string, string> {
+function renderApp({ name, extras = [], themeRadius }: TemplateRenderOptions): Record<string, string> {
   const pkgName = toPackageName(name);
   const hasUi = extras.includes('ui');
   const hasRouter = extras.includes('router');
@@ -162,20 +178,16 @@ function renderApp({
   const extraPkgs = collectExtraPackages(extras);
 
   const deps: Record<string, string> = {
-    '@brishstack/js': 'latest',
-    '@brishstack/web': 'latest',
-    '@brishstack/signals': 'latest',
-    '@brishstack/css': 'latest',
+    '@brishstack/js': OURS,
+    '@brishstack/web': OURS,
+    '@brishstack/signals': OURS,
+    '@brishstack/css': OURS,
   };
   for (const pkg of extraPkgs) {
-    deps[pkg] = 'latest';
+    deps[pkg] = OURS;
   }
 
-  const devDeps: Record<string, string> = {
-    '@brishstack/compiler': 'latest',
-    typescript: '^5.9.0',
-    vite: '^7.0.0',
-  };
+  const devDeps: Record<string, string> = sorted({ '@brishstack/compiler': OURS, ...TOOLS });
 
   const pkgJson = {
     name: pkgName,
@@ -188,7 +200,7 @@ function renderApp({
       preview: 'vite preview',
       typecheck: 'tsc --noEmit',
     },
-    dependencies: Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b))),
+    dependencies: sorted(deps),
     devDependencies: devDeps,
   };
 
@@ -196,12 +208,6 @@ function renderApp({
   if (hasUi) cssLines.push('@import "@brishstack/ui/theme.css";');
   if (themeRadius !== undefined && Number.isFinite(themeRadius)) {
     cssLines.push('', '@theme {', `  --radius-control: ${themeRadius / 16}rem;`, '}');
-  }
-  if (themeColor && themeColor !== 'black') {
-    cssLines.push('', `/* Theme color preference: ${themeColor} (apply with: npx bsui apply <code>) */`);
-  }
-  if (themeCode) {
-    cssLines.push('', `/* Theme code: ${themeCode} (apply with: npx bsui apply ${themeCode}) */`);
   }
 
   const mainImports = ["import { signal } from '@brishstack/js';", "import { render } from '@brishstack/web';"];
@@ -269,30 +275,13 @@ if (root) render(() => <App />, root);
   return {
     '.gitignore': GITIGNORE,
     'package.json': `${JSON.stringify(pkgJson, null, 2)}\n`,
-    'tsconfig.json': `${JSON.stringify(
-      {
-        compilerOptions: {
-          target: 'ES2022',
-          module: 'ESNext',
-          moduleResolution: 'bundler',
-          jsx: 'preserve',
-          jsxImportSource: '@brishstack/js',
-          types: ['vite/client'],
-          strict: true,
-          noEmit: true,
-          skipLibCheck: true,
-        },
-        include: ['src'],
-      },
-      null,
-      2,
-    )}\n`,
+    'tsconfig.json': APP_TSCONFIG,
     'vite.config.ts': `import brishstack from '@brishstack/compiler/vite';
-import { brishstackCss as css } from '@brishstack/css/vite';
+import { brishstackCss } from '@brishstack/css/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [brishstack(), css()],
+  plugins: [brishstackCss(), brishstack()],
 });
 `,
     'index.html': `<!doctype html>
@@ -326,11 +315,11 @@ Created with \`create-brishstack\` (\`app\` template).
 function renderMinimal({ name, extras = [] }: TemplateRenderOptions): Record<string, string> {
   const pkgName = toPackageName(name);
   const deps: Record<string, string> = {
-    '@brishstack/js': 'latest',
-    '@brishstack/web': 'latest',
+    '@brishstack/js': OURS,
+    '@brishstack/web': OURS,
   };
   for (const pkg of collectExtraPackages(extras)) {
-    deps[pkg] = 'latest';
+    deps[pkg] = OURS;
   }
 
   return {
@@ -346,34 +335,13 @@ function renderMinimal({ name, extras = [] }: TemplateRenderOptions): Record<str
           build: 'vite build',
           typecheck: 'tsc --noEmit',
         },
-        dependencies: Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b))),
-        devDependencies: {
-          '@brishstack/compiler': 'latest',
-          typescript: '^5.9.0',
-          vite: '^7.0.0',
-        },
+        dependencies: sorted(deps),
+        devDependencies: sorted({ '@brishstack/compiler': OURS, ...TOOLS }),
       },
       null,
       2,
     )}\n`,
-    'tsconfig.json': `${JSON.stringify(
-      {
-        compilerOptions: {
-          target: 'ES2022',
-          module: 'ESNext',
-          moduleResolution: 'bundler',
-          jsx: 'preserve',
-          jsxImportSource: '@brishstack/js',
-          types: ['vite/client'],
-          strict: true,
-          noEmit: true,
-          skipLibCheck: true,
-        },
-        include: ['src'],
-      },
-      null,
-      2,
-    )}\n`,
+    'tsconfig.json': APP_TSCONFIG,
     'vite.config.ts': `import brishstack from '@brishstack/compiler/vite';
 import { defineConfig } from 'vite';
 
@@ -429,9 +397,13 @@ function renderDocs({ name }: TemplateRenderOptions): Record<string, string> {
           dev: 'bspress dev',
           build: 'bspress build',
           check: 'bspress check',
+          preview: 'bspress preview',
         },
         devDependencies: {
-          '@brishstack/press': 'latest',
+          '@brishstack/press': OURS,
+          '@brishstack/router': OURS,
+          typescript: TOOLS.typescript,
+          vite: TOOLS.vite,
         },
       },
       null,
@@ -488,11 +460,11 @@ function renderHtml({ name }: TemplateRenderOptions): Record<string, string> {
         version: '0.0.0',
         type: 'module',
         scripts: {
-          dev: 'bscss src/app.css -o dist/app.css --watch',
-          build: 'bscss src/app.css -o dist/app.css',
+          dev: 'bscss build src/app.css -o dist/app.css --watch',
+          build: 'bscss build src/app.css -o dist/app.css --minify',
         },
         devDependencies: {
-          '@brishstack/css': 'latest',
+          '@brishstack/css': OURS,
         },
       },
       null,
@@ -519,7 +491,9 @@ function renderHtml({ name }: TemplateRenderOptions): Record<string, string> {
 
 Plain HTML starter created with \`create-brishstack\` (\`html\` template).
 
-- \`npm run dev\` — watch CSS with \`bscss\`
+Open \`index.html\` in a browser.
+
+- \`npm run dev\` — build \`dist/app.css\` again after each change
 - \`npm run build\` — compile \`dist/app.css\`
 `,
   };
@@ -547,31 +521,19 @@ function renderLibrary({ name }: TemplateRenderOptions): Record<string, string> 
           test: 'vitest run',
         },
         devDependencies: {
-          typescript: '^5.9.0',
-          vitest: '^3.2.0',
+          '@brishstack/tsconfig': TOOLS['@brishstack/tsconfig'],
+          typescript: TOOLS.typescript,
+          vitest: '^5.0.0',
         },
       },
       null,
       2,
     )}\n`,
-    'tsconfig.json': `${JSON.stringify(
-      {
-        compilerOptions: {
-          target: 'ES2022',
-          module: 'NodeNext',
-          moduleResolution: 'NodeNext',
-          outDir: './dist',
-          rootDir: './src',
-          declaration: true,
-          strict: true,
-          noUncheckedIndexedAccess: true,
-          skipLibCheck: true,
-        },
-        include: ['src'],
-      },
-      null,
-      2,
-    )}\n`,
+    'tsconfig.json': json({
+      extends: '@brishstack/tsconfig/library',
+      compilerOptions: { rootDir: 'src', outDir: 'dist' },
+      include: ['src'],
+    }),
     'src/index.ts': `export function greet(target = 'BrishStack'): string {
   return \`Hello, \${target}!\`;
 }
@@ -596,7 +558,8 @@ TypeScript library created with \`create-brishstack\` (\`library\` template).
 }
 
 /** Generate all files for the requested template. */
-export function renderTemplate(options: TemplateRenderOptions): Record<string, string> {
+export function renderTemplate(given: TemplateRenderOptions): Record<string, string> {
+  const options = { ...given, name: toTitle(given.name) };
   switch (options.template) {
     case 'app':
       return renderApp(options);

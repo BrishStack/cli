@@ -2,10 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { cancel, confirm, intro, isCancel, multiselect, outro, select, spinner, text } from '@clack/prompts';
+import { cancel, confirm, intro, isCancel, multiselect, outro, select, text } from '@clack/prompts';
 import pc from 'picocolors';
 import { header, isInteractive, printJson, readCommonFlags } from '../env.js';
-import { detectPM, formatCommand, installCommand, type PackageManager } from '../pm.js';
+import { detectPM, formatCommand, installCommand, type PackageManager, runCommand } from '../pm.js';
+import { KNOWN_CLIS, runTargetCli } from '../resolve.js';
 import {
   EXTRAS,
   type ExtraName,
@@ -26,9 +27,9 @@ Usage:
 Options:
   -t, --template <name>   Template: app, minimal, docs, html, library
   -e, --extras <list>     Comma-separated extras: router,ui,primitives,icons,store
-  --theme-color <color>   Optional theme color preset (e.g. jade, cobalt, black)
-  --theme-radius <px>     Optional control radius in pixels
-  --theme-code <code>     Optional encoded theme string for bsui apply
+  --theme-color <color>   Colour of the ui extra: ${THEME_COLORS.map((c) => c.value).join(', ')}
+  --theme-radius <px>     Corners of buttons and fields, in pixels (app)
+  --theme-code <code>     Theme code from the Theme Builder, for the ui extra
   --pm <manager>          Package manager: npm, pnpm, yarn, bun
   --no-install            Skip installing dependencies
   --no-git                Skip git init
@@ -123,6 +124,15 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     return 1;
   }
 
+  const fail = (message: string) => {
+    if (common.json) printJson({ ok: false, error: message });
+    else console.error(pc.red(message));
+    return 1;
+  };
+  if (themeColor !== undefined && !THEME_COLORS.some((c) => c.value === themeColor))
+    return fail(`Unknown colour "${themeColor}". Valid: ${THEME_COLORS.map((c) => c.value).join(', ')}`);
+  if (themeColor && themeCode) return fail('Give --theme-color or --theme-code, not both.');
+
   if (interactive) {
     intro(header('Create a new project'));
 
@@ -131,7 +141,6 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
         message: 'Project directory',
         placeholder: 'my-brishstack-app',
         defaultValue: 'my-brishstack-app',
-        validate: (v) => (!v.trim() ? 'Please enter a directory name.' : undefined),
       });
       if (isCancel(answer)) {
         cancel('Cancelled.');
@@ -166,7 +175,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
       extras = picked;
     }
 
-    if (templateMeta?.supportsTheme && !themeColor && !themeCode) {
+    if (templateMeta?.supportsTheme && extras.includes('ui') && !themeColor && !themeCode) {
       const pickedColor = await select<string>({
         message: 'Theme color preset',
         options: THEME_COLORS.map((c) => ({ value: c.value, label: c.label })),
@@ -182,13 +191,13 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
       const radiusInput = await text({
         message: 'Control border radius (px, leave blank for default 10)',
         placeholder: '10',
-        validate: (v) => (v.trim() && !Number.isFinite(Number(v)) ? 'Enter a valid number.' : undefined),
+        validate: (v) => (v?.trim() && !Number.isFinite(Number(v)) ? 'Enter a valid number.' : undefined),
       });
       if (isCancel(radiusInput)) {
         cancel('Cancelled.');
         return 1;
       }
-      if (radiusInput.trim()) themeRadius = Number(radiusInput.trim());
+      if (radiusInput?.trim()) themeRadius = Number(radiusInput?.trim());
     }
 
     if (!parsed.values['no-install']) {
@@ -212,6 +221,12 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
 
   const targetName = dirArg ?? 'my-brishstack-app';
   const template: TemplateName = (templateArg as TemplateName | undefined) ?? 'app';
+  const { supportsExtras, supportsTheme } = TEMPLATES.find((t) => t.name === template) ?? {};
+  if (extras.length > 0 && !supportsExtras) return fail(`The ${template} template takes no extras.`);
+  if (themeRadius !== undefined && !supportsTheme) return fail(`The ${template} template takes no --theme-radius.`);
+  if ((themeColor || themeCode) && !(supportsTheme && extras.includes('ui')))
+    return fail('A colour or theme code needs the app template with the ui extra: --extras ui');
+  const code = themeCode ?? THEME_COLORS.find((c) => c.value === themeColor && c.value !== 'black')?.code;
   const targetDir = resolve(cwd, targetName);
   const projectName = basename(targetDir);
 
@@ -229,9 +244,7 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     name: projectName,
     template,
     extras,
-    themeColor,
-    themeRadius,
-    themeCode,
+    ...(themeRadius === undefined ? {} : { themeRadius }),
   });
 
   mkdirSync(targetDir, { recursive: true });
@@ -247,15 +260,11 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
 
   if (doInstall) {
     const spec = installCommand(pm);
-    const spin = interactive ? spinner() : undefined;
-    spin?.start(`Installing dependencies with ${formatCommand(spec)}...`);
-    const res = spawnSync(spec.cmd, spec.args, {
-      cwd: targetDir,
-      stdio: common.json ? 'ignore' : 'inherit',
-    });
-    installed = res.status === 0;
-    spin?.stop(installed ? 'Dependencies installed.' : 'Install failed — run manually.');
+    installed = runCommand(spec, targetDir, common.json) === 0;
   }
+
+  let themed = false;
+  if (code && installed) themed = runTargetCli(KNOWN_CLIS.ui, ['init', '--preset', code], targetDir, common.json) === 0;
 
   if (doGit) {
     const res = spawnSync('git', ['init'], {
@@ -265,25 +274,29 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     gitInitialized = res.status === 0;
   }
 
+  // The files are there either way, and the next steps name what is left.
+  const isDone = (!doInstall || installed) && (!code || !installed || themed);
   const nextSteps = [`cd ${targetName}`];
   if (!installed) nextSteps.push(formatCommand(installCommand(pm)));
-  nextSteps.push(pm === 'npm' ? 'npm run dev' : `${pm} dev`);
-  if (themeCode) nextSteps.push(`npx bsui apply ${themeCode}`);
+  if (code && !themed) nextSteps.push(`npx bsui init --preset ${code}`);
+  const script = template === 'library' ? 'test' : 'dev';
+  nextSteps.push(pm === 'npm' ? `npm run ${script}` : `${pm} run ${script}`);
 
   if (common.json) {
     printJson({
-      ok: true,
+      ok: isDone,
       dir: targetDir,
       name: projectName,
       template,
       extras,
       pm,
       installed,
+      themed,
       gitInitialized,
       files: Object.keys(files).sort(),
       nextSteps,
     });
-    return 0;
+    return isDone ? 0 : 1;
   }
 
   if (interactive) {
@@ -294,5 +307,5 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     console.log(`Next steps:\n  ${nextSteps.join('\n  ')}`);
   }
 
-  return 0;
+  return isDone ? 0 : 1;
 }

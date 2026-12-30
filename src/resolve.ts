@@ -1,120 +1,103 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { detectPM, formatCommand, runBinCommand } from './pm.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { detectPM, formatCommand, installCommand } from './pm.js';
 
 export interface PackageTarget {
   /** Package name, e.g. `@brishstack/ui`. */
   pkg: string;
-  /** Binary name, e.g. `bsui`. */
+  /** Name of its command, e.g. `bsui`. */
   bin: string;
-  /** Relative sibling folder name inside BrishStack monorepo parent directory. */
-  sibling: string;
-  /** Relative path to built CLI entry from package root. */
-  entry: string;
+  /** Whether a project needs it only while it is built. */
+  dev: boolean;
 }
 
 export const KNOWN_CLIS = {
-  ui: { pkg: '@brishstack/ui', bin: 'bsui', sibling: 'ui', entry: 'dist/cli/index.js' },
-  css: { pkg: '@brishstack/css', bin: 'bscss', sibling: 'css', entry: 'dist/cli.js' },
-  press: { pkg: '@brishstack/press', bin: 'bspress', sibling: 'press', entry: 'dist/cli.js' },
-  compile: { pkg: '@brishstack/compiler', bin: 'bsc', sibling: 'js/packages/compiler', entry: 'dist/cli.js' },
+  ui: { pkg: '@brishstack/ui', bin: 'bsui', dev: false },
+  css: { pkg: '@brishstack/css', bin: 'bscss', dev: false },
+  press: { pkg: '@brishstack/press', bin: 'bspress', dev: true },
+  compile: { pkg: '@brishstack/compiler', bin: 'bsc', dev: true },
 } as const satisfies Record<string, PackageTarget>;
 
 export type ForwardTarget = keyof typeof KNOWN_CLIS;
 
-export interface ResolvedCli {
-  entryPath: string;
-  source: 'local-node-modules' | 'sibling' | 'none';
+export interface PackageJson {
+  version?: string;
+  bin?: Record<string, string>;
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 }
 
-const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** Find the built CLI entry in `cwd/node_modules` first, then sibling BrishStack repos. */
-export function resolveCliEntry(target: PackageTarget, cwd: string = process.cwd()): ResolvedCli {
-  const local = join(cwd, 'node_modules', ...target.pkg.split('/'), target.entry);
-  if (existsSync(local)) return { entryPath: local, source: 'local-node-modules' };
-
-  const sibling = resolve(CLI_ROOT, '..', target.sibling, target.entry);
-  if (existsSync(sibling)) return { entryPath: sibling, source: 'sibling' };
-
-  return { entryPath: '', source: 'none' };
-}
-
-/** Resolve a sibling/local data file (for example `icons/icons.json`). */
-export function resolvePackageFile(
-  pkg: string,
-  siblingPath: string,
-  relFile: string,
-  cwd: string = process.cwd(),
-): string | undefined {
-  const local = join(cwd, 'node_modules', ...pkg.split('/'), relFile);
-  if (existsSync(local)) return local;
-
-  const sibling = resolve(CLI_ROOT, '..', siblingPath, relFile);
-  if (existsSync(sibling)) return sibling;
-
-  return undefined;
-}
-
-/** Read the installed version of a `@brishstack/*` package from `cwd/node_modules`, if present. */
-export function readInstalledVersion(pkg: string, cwd: string = process.cwd()): string | undefined {
-  const pkgJson = join(cwd, 'node_modules', ...pkg.split('/'), 'package.json');
-  if (!existsSync(pkgJson)) return undefined;
+/** Reads a `package.json`. Gives nothing when it is missing or broken. */
+export function readPackageJson(dir: string): PackageJson | undefined {
   try {
-    return (JSON.parse(readFileSync(pkgJson, 'utf8')) as { version?: string }).version;
+    return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as PackageJson;
   } catch {
     return undefined;
   }
 }
 
-export interface RunTargetOptions {
-  cwd?: string;
-  /** Prefer spawning the resolved entry instead of importing `runCli()`. */
-  spawnOnly?: boolean;
-  stdout?: (text: string) => void;
+/** What a project names itself: its dependencies of both kinds. */
+export function readDeps(cwd: string): Record<string, string> {
+  const pkg = readPackageJson(cwd);
+  return { ...pkg?.dependencies, ...pkg?.devDependencies };
 }
 
-/** Run a sibling/local `@brishstack/*` CLI programmatically via `runCli()` when exported, or spawn it. */
-export async function runTargetCli(
+/** The other frameworks that `primitives` and `router` have parts for. `js` and `ui` do not go inside them. */
+const FRAMEWORKS = ['react', 'preact', 'vue', 'solid-js', 'svelte', '@angular/core'];
+export const otherFramework = (cwd: string): string | undefined =>
+  FRAMEWORKS.find((name) => Object.hasOwn(readDeps(cwd), name));
+
+/** The folder of an installed package, looked for in `node_modules` here and in every folder above, as Node does. */
+export function packageDir(pkg: string, from: string): string | undefined {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const found = join(dir, 'node_modules', pkg);
+    if (existsSync(join(found, 'package.json'))) return found;
+    if (dir === dirname(dir)) return undefined;
+  }
+}
+
+/** The script behind the command of a package: that of the project, else one installed beside this CLI. */
+export function resolveCliEntry(
+  { pkg, bin }: PackageTarget,
+  cwd: string = process.cwd(),
+): { entryPath: string; source: 'project' | 'global' | 'none' } {
+  for (const [source, from] of [
+    ['project', cwd],
+    ['global', HERE],
+  ] as const) {
+    const dir = packageDir(pkg, from);
+    const file = dir && readPackageJson(dir)?.bin?.[bin];
+    if (file && existsSync(join(dir, file))) return { entryPath: join(dir, file), source };
+  }
+  return { entryPath: '', source: 'none' };
+}
+
+/** The installed version of a package, if it is there. */
+export function readInstalledVersion(pkg: string, cwd: string = process.cwd()): string | undefined {
+  const dir = packageDir(pkg, cwd);
+  return dir && readPackageJson(dir)?.version;
+}
+
+/**
+ * Runs the command of another package, and gives its exit code. One that is not installed is never fetched by its
+ * name: on npm, `bscss` and `bsc` are the packages of other people.
+ */
+export function runTargetCli(
   target: PackageTarget,
   args: string[],
-  options: RunTargetOptions = {},
-): Promise<number> {
-  const cwd = options.cwd ?? process.cwd();
-  const print = options.stdout ?? ((text: string) => console.log(text));
-  const resolved = resolveCliEntry(target, cwd);
-
-  if (resolved.source !== 'none') {
-    if (!options.spawnOnly) {
-      try {
-        const mod = (await import(pathToFileURL(resolved.entryPath).href)) as {
-          runCli?: (
-            argv: string[],
-            opts?: { cwd?: string; print?: (text: string) => void },
-          ) => Promise<number> | number;
-        };
-        if (typeof mod.runCli === 'function') {
-          return await mod.runCli(args, { cwd, print });
-        }
-      } catch {
-        // Fall through to spawning the entry directly.
-      }
-    }
-    const result = spawnSync(process.execPath, [resolved.entryPath, ...args], {
-      cwd,
-      stdio: 'inherit',
-    });
-    return result.status ?? 1;
-  }
-
-  const pm = detectPM(cwd);
-  const spec = runBinCommand(pm, target.bin, args);
-  const result = spawnSync(spec.cmd, spec.args, { cwd, stdio: 'inherit' });
-  if (result.error) {
-    print(`Could not find ${target.pkg} (${target.bin}). Install it or run: ${formatCommand(spec)}`);
+  cwd: string = process.cwd(),
+  isQuiet = false,
+): number {
+  const { entryPath } = resolveCliEntry(target, cwd);
+  if (!entryPath) {
+    const install = formatCommand(installCommand(detectPM(cwd), [target.pkg], target.dev));
+    console.error(`${target.pkg} is not installed here. Add it with: ${install}`);
     return 1;
   }
-  return result.status ?? 1;
+  return spawnSync(process.execPath, [entryPath, ...args], { cwd, stdio: isQuiet ? 'ignore' : 'inherit' }).status ?? 1;
 }

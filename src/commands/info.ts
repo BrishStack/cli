@@ -1,23 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import pc from 'picocolors';
 import { header, printJson, readCommonFlags } from '../env.js';
 import { detectPM } from '../pm.js';
-import { KNOWN_CLIS, readInstalledVersion, resolveCliEntry } from '../resolve.js';
-
-const ALL_PACKAGES = [
-  '@brishstack/js',
-  '@brishstack/signals',
-  '@brishstack/store',
-  '@brishstack/web',
-  '@brishstack/compiler',
-  '@brishstack/css',
-  '@brishstack/primitives',
-  '@brishstack/icons',
-  '@brishstack/ui',
-  '@brishstack/router',
-  '@brishstack/press',
-] as const;
+import { KNOWN_CLIS, readDeps, readInstalledVersion, resolveCliEntry } from '../resolve.js';
 
 export interface InfoReport {
   node: string;
@@ -32,23 +16,8 @@ export interface InfoReport {
 /** Collect environment, package manager, installed `@brishstack/*` versions, and resolved CLI sources. */
 export function collectInfo(cwd: string = process.cwd()): InfoReport {
   const installed: Record<string, string> = {};
-  const pkgPath = join(cwd, 'package.json');
-  let declared: Record<string, string> = {};
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
-        dependencies?: Record<string, string>;
-        devDependencies?: Record<string, string>;
-      };
-      declared = { ...pkg.dependencies, ...pkg.devDependencies };
-    } catch {
-      // Ignore invalid package.json.
-    }
-  }
-  for (const name of ALL_PACKAGES) {
-    const version = readInstalledVersion(name, cwd) ?? declared[name];
-    if (version) installed[name] = version;
-  }
+  for (const [name, spec] of Object.entries(readDeps(cwd)).sort(([a], [b]) => a.localeCompare(b)))
+    if (name.startsWith('@brishstack/')) installed[name] = readInstalledVersion(name, cwd) ?? `${spec} (not installed)`;
 
   const clis: InfoReport['clis'] = {};
   for (const [key, target] of Object.entries(KNOWN_CLIS)) {

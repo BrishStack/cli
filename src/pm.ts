@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,34 +54,25 @@ export function installCommand(pm: PackageManager, packages: string[] = [], dev 
   }
 }
 
-/** Build a command spec to run a package binary (`npx` / `pnpm exec` / `yarn` / `bunx`). */
-export function runBinCommand(pm: PackageManager, bin: string, args: string[] = []): CommandSpec {
-  switch (pm) {
-    case 'pnpm':
-      return { cmd: 'pnpm', args: ['exec', bin, ...args] };
-    case 'yarn':
-      return { cmd: 'yarn', args: [bin, ...args] };
-    case 'bun':
-      return { cmd: 'bunx', args: [bin, ...args] };
-    default:
-      return { cmd: 'npx', args: [bin, ...args] };
-  }
+/**
+ * Brings packages to their newest version. In one command where the package manager keeps each in its list: our packages
+ * ask for each other's exact version, so one half of them cannot go ahead.
+ */
+export function upgradeCommands(pm: PackageManager, packages: string[], devPackages: string[]): CommandSpec[] {
+  const newest = (names: string[]) => names.map((name) => `${name}@latest`);
+  const all = newest([...packages, ...devPackages]);
+  if (all.length === 0) return [];
+  if (pm === 'npm') return [{ cmd: 'npm', args: ['install', ...all] }];
+  if (pm === 'pnpm') return [{ cmd: 'pnpm', args: ['update', ...all] }];
+  return [
+    ...(packages.length ? [installCommand(pm, newest(packages))] : []),
+    ...(devPackages.length ? [installCommand(pm, newest(devPackages), true)] : []),
+  ];
 }
 
-/** Build a command spec to upgrade packages to `@latest`. */
-export function upgradeCommand(pm: PackageManager, packages: string[]): CommandSpec {
-  const targets = packages.map((name) => (name.includes('@', 1) ? name : `${name}@latest`));
-  switch (pm) {
-    case 'pnpm':
-      return { cmd: 'pnpm', args: ['up', ...targets] };
-    case 'yarn':
-      return { cmd: 'yarn', args: ['up', ...targets] };
-    case 'bun':
-      return { cmd: 'bun', args: ['update', ...targets] };
-    default:
-      return { cmd: 'npm', args: ['install', ...targets] };
-  }
-}
+/** Runs a command of the package manager. On Windows those are `.cmd` files, which only a shell starts. */
+export const runCommand = ({ cmd, args }: CommandSpec, cwd: string, isQuiet = false): number =>
+  spawnSync(cmd, args, { cwd, stdio: isQuiet ? 'ignore' : 'inherit', shell: process.platform === 'win32' }).status ?? 1;
 
 /** Format a command spec as a shell-friendly display string. */
 export function formatCommand(spec: CommandSpec): string {

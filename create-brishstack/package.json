@@ -1,0 +1,38 @@
+{
+  "name": "create-brishstack",
+  "version": "0.0.0",
+  "description": "Starts a new BrishStack project: npm create brishstack.",
+  "keywords": [
+    "brishstack",
+    "create",
+    "scaffold"
+  ],
+  "license": "MIT",
+  "author": "BrishStack",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BrishStack/cli.git",
+    "directory": "create-brishstack"
+  },
+  "homepage": "https://github.com/BrishStack/cli#readme",
+  "bugs": {
+    "url": "https://github.com/BrishStack/cli/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "create-brishstack": "./index.js"
+  },
+  "files": [
+    "index.js"
+  ],
+  "dependencies": {
+    "@brishstack/cli": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

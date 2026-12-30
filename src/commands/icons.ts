@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import pc from 'picocolors';
 import { header, printJson } from '../env.js';
-import { resolvePackageFile } from '../resolve.js';
+import { packageDir } from '../resolve.js';
 
 export type IconStyle = 'stroke' | 'fill';
 
@@ -11,7 +13,6 @@ export interface IconEntry {
   name: string;
   set: string;
   component: string;
-  exportName: string;
   importLine: string;
   svgPath: string;
   isBrand: boolean;
@@ -26,11 +27,6 @@ export interface IconSearchResult {
   count: number;
   results: IconEntry[];
 }
-
-const RESERVED_EXPORTS: Record<string, string> = {
-  package: 'packageIcon',
-  function: 'functionIcon',
-};
 
 /** Convert kebab-case icon name to PascalCase component name ending in `Icon`. */
 export function toComponentName(name: string): string {
@@ -52,13 +48,10 @@ export function loadIconsCatalog(
   totalBrands: number;
   totalSets: number;
 } {
-  const filePath = resolvePackageFile('@brishstack/icons', 'icons', 'icons.json', cwd);
-  if (!filePath) {
-    throw new Error(
-      'Could not find @brishstack/icons (icons.json). Install @brishstack/icons or run inside the monorepo.',
-    );
-  }
-  const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, string[]>;
+  const dir =
+    packageDir('@brishstack/icons', cwd) ?? packageDir('@brishstack/icons', dirname(fileURLToPath(import.meta.url)));
+  if (!dir) throw new Error('@brishstack/icons is not installed here. Add it with: brishstack add icons');
+  const raw = JSON.parse(readFileSync(join(dir, 'icons.json'), 'utf8')) as Record<string, string[]>;
   const entries: IconEntry[] = [];
   let totalIcons = 0;
   let totalBrands = 0;
@@ -71,10 +64,9 @@ export function loadIconsCatalog(
       if (isBrand) totalBrands += 1;
       else totalIcons += 1;
       const component = toComponentName(name);
-      const exportName = RESERVED_EXPORTS[name] ?? component;
-      const importLine = `import { ${exportName} } from '@brishstack/icons/jsx';`;
+      const importLine = `import { ${component} } from '@brishstack/icons/jsx';`;
       const svgPath = `@brishstack/icons/svg/${style}/${name}.svg`;
-      entries.push({ name, set, component, exportName, importLine, svgPath, isBrand });
+      entries.push({ name, set, component, importLine, svgPath, isBrand });
     }
   }
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { run } from '../src/commands/create.js';
-import { renderTemplate, TEMPLATES } from '../src/templates/index.js';
+import { renderTemplate, TEMPLATES, THEME_COLORS } from '../src/templates/index.js';
 
 const tempDirs: string[] = [];
 function makeTmp(): string {
@@ -36,7 +36,6 @@ describe('templates', () => {
       name: 'My Shop',
       template: 'app',
       extras: ['router', 'ui', 'icons'],
-      themeColor: 'jade',
       themeRadius: 12,
     });
     const pkg = JSON.parse(files['package.json'] ?? '{}') as { dependencies: Record<string, string> };
@@ -45,13 +44,53 @@ describe('templates', () => {
     expect(pkg.dependencies['@brishstack/icons']).toBeDefined();
     expect(files['src/app.css']).toContain('@import "@brishstack/ui/theme.css";');
     expect(files['src/app.css']).toContain('--radius-control: 0.75rem;');
-    expect(files['src/app.css']).toContain('jade');
     expect(files['src/main.tsx']).toContain("import { Button } from '@brishstack/ui/button';");
     expect(files['src/main.tsx']).toContain("import { Link, Outlet, Route, Router } from '@brishstack/router';");
   });
 });
 
+// Not there in a copy of this repository alone.
+const theme = new URL('../../ui/dist/theme/index.js', import.meta.url);
+it.skipIf(!existsSync(theme))('has every colour of ui, with the code that ui gives it', async () => {
+  const { encodeTheme, mainNames } = await import(theme.href);
+  expect(THEME_COLORS.map(({ value, code }) => [value, code])).toEqual(
+    ['black', ...mainNames].map((color) => [color, encodeTheme({ color })]),
+  );
+});
+
+it('keeps the marks of HTML and JSX in a folder name out of the pages', () => {
+  const files = renderTemplate({ name: '{a}<b>', template: 'app' });
+  expect(files['index.html']).toContain('<title>ab</title>');
+  expect(files['src/main.tsx']).not.toContain('<b>');
+});
+
 describe('create command', () => {
+  it.each([
+    [['--template', 'docs', '--extras', 'router'], 'takes no extras'],
+    [['--template', 'app', '--theme-color', 'jade'], '--extras ui'],
+    [['--extras', 'ui', '--theme-color', 'pink'], 'Unknown colour'],
+    [['--extras', 'ui', '--theme-color', 'jade', '--theme-code', 'x'], 'not both'],
+  ])('refuses %j, which it could not do', async (args, message) => {
+    const root = makeTmp();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await run(['shop', ...args, '--no-install', '--no-git', '--yes'], root)).toBe(1);
+    expect(error.mock.calls.join()).toContain(message);
+    expect(existsSync(join(root, 'shop'))).toBe(false);
+  });
+
+  it('names the theme in the next steps when nothing is installed', async () => {
+    const root = makeTmp();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const args = ['shop', '--extras', 'ui', '--theme-color', 'jade', '--no-install', '--no-git', '--yes', '--json'];
+    expect(await run(args, root)).toBe(0);
+    expect(JSON.parse(String(log.mock.calls[0]?.[0])).nextSteps).toEqual([
+      'cd shop',
+      'npm install',
+      'npx bsui init --preset Wtl6h3w3ZESGYE3q',
+      'npm run dev',
+    ]);
+  });
+
   it('scaffolds a minimal project with --no-install --no-git --yes --json', async () => {
     const root = makeTmp();
     const out: string[] = [];
@@ -78,7 +117,7 @@ describe('create command', () => {
     expect(existsSync(join(projectDir, 'package.json'))).toBe(true);
     expect(existsSync(join(projectDir, 'tsconfig.json'))).toBe(true);
     expect(existsSync(join(projectDir, 'src/main.tsx'))).toBe(true);
-    expect(readFileSync(join(projectDir, 'tsconfig.json'), 'utf8')).toContain('"@brishstack/js"');
+    expect(readFileSync(join(projectDir, 'tsconfig.json'), 'utf8')).toContain('"@brishstack/tsconfig"');
   });
 
   it('scaffolds a docs template with softNav enabled', async () => {

@@ -1,15 +1,16 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   detectProjectType,
   dispatchShortcut,
+  findUrl,
   formatDevHelp,
   formatShortcutBar,
   parseDevArgs,
   parseShortcut,
-  resolveDevCommand,
+  resolveDevTool,
   run,
 } from '../src/commands/dev.js';
 
@@ -42,7 +43,7 @@ describe('dev project detection', () => {
     expect(detectProjectType(byConfig)).toBe('app');
 
     const byDep = makeTemp();
-    writeFileSync(join(byDep, 'package.json'), JSON.stringify({ dependencies: { '@brishstack/ui': '^0.1.0' } }));
+    writeFileSync(join(byDep, 'package.json'), JSON.stringify({ devDependencies: { vite: '^8.0.0' } }));
     expect(detectProjectType(byDep)).toBe('app');
   });
 
@@ -68,22 +69,34 @@ describe('dev args and command resolution', () => {
     expect(parseDevArgs(['--help']).help).toBe(true);
   });
 
-  it('resolves command specs using detected package manager', () => {
+  it('gives each kind of project its own tool', () => {
     const dir = makeTemp();
-    writeFileSync(join(dir, 'pnpm-lock.yaml'), '');
-    expect(resolveDevCommand('docs', dir, { port: '4000' })).toEqual({
-      cmd: 'pnpm',
-      args: ['exec', 'bspress', 'dev', '--port', '4000'],
+    expect(resolveDevTool('docs', dir, { port: '4000' })).toMatchObject({
+      target: { bin: 'bspress' },
+      args: ['dev', '--port', '4000'],
     });
-    expect(resolveDevCommand('app', dir, { open: true })).toEqual({
-      cmd: 'pnpm',
-      args: ['exec', 'vite', '--open'],
-    });
-    expect(resolveDevCommand('css', dir)).toEqual({
-      cmd: 'pnpm',
-      args: ['exec', 'bscss', '--watch'],
-    });
-    expect(resolveDevCommand('unknown', dir)).toBeUndefined();
+    expect(resolveDevTool('app', dir, { open: true })).toMatchObject({ target: { bin: 'vite' }, args: ['--open'] });
+    expect(resolveDevTool('unknown', dir)).toBeUndefined();
+  });
+
+  it('builds a stylesheet as the dev script has it, or the first one that imports css', () => {
+    const dir = makeTemp();
+    expect(resolveDevTool('css', dir)).toBeUndefined();
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src/app.css'), '@import "@brishstack/css";');
+    expect(resolveDevTool('css', dir)?.args).toEqual(['build', 'src/app.css', '-o', 'dist/app.css', '--watch']);
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ scripts: { dev: 'bscss build a.css -o b.css --watch' } }),
+    );
+    expect(resolveDevTool('css', dir)?.args).toEqual(['build', 'a.css', '-o', 'b.css', '--watch']);
+  });
+
+  it('reads the address that the server prints, also in colour', () => {
+    expect(findUrl('  \x1b[32m➜\x1b[0m Local: \x1b[36mhttp://localhost:\x1b[1m2748\x1b[22m/\x1b[39m\n')).toBe(
+      'http://localhost:2748/',
+    );
+    expect(findUrl('ready')).toBeUndefined();
   });
 });
 
@@ -102,15 +115,14 @@ describe('dev shortcuts and dispatch', () => {
     const calls: string[] = [];
     const ctx = {
       cwd: '/tmp/app',
-      type: 'app' as const,
-      options: { port: '5173', open: false, help: false, json: false },
+      url: 'http://localhost:2747/',
       restart: () => calls.push('restart'),
       quit: () => calls.push('quit'),
       open: (url: string) => calls.push(`open:${url}`),
       runCommand: async (name: string) => {
         calls.push(`cmd:${name}`);
       },
-      runCss: async () => {
+      runCss: () => {
         calls.push('css');
       },
       print: (text: string) => calls.push(`print:${text.length > 0}`),
@@ -128,7 +140,7 @@ describe('dev shortcuts and dispatch', () => {
 
     expect(calls).toEqual([
       'print:true',
-      'open:http://localhost:5173',
+      'open:http://localhost:2747/',
       'cmd:add',
       'cmd:theme',
       'cmd:icons',
