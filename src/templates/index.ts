@@ -207,7 +207,7 @@ function renderApp({
   const mainImports = ["import { signal } from '@brishstack/js';", "import { render } from '@brishstack/web';"];
   if (hasUi) mainImports.push("import { Button } from '@brishstack/ui/button';");
   if (hasIcons) mainImports.push("import { SparklesIcon } from '@brishstack/icons/jsx';");
-  if (hasRouter) mainImports.push("import { createRouter, route } from '@brishstack/router/core';");
+  if (hasRouter) mainImports.push("import { Link, Outlet, Route, Router } from '@brishstack/router';");
   mainImports.push("import './app.css';");
 
   const iconEl = hasIcons ? '<SparklesIcon /> ' : '';
@@ -215,22 +215,53 @@ function renderApp({
     ? '<Button variant="primary" onClick={() => setCount((n) => n + 1)}>Count is {count()}</Button>'
     : '<button class="btn btn-primary" onClick={() => setCount((n) => n + 1)}>Count is {count()}</button>';
 
-  const routerNote = hasRouter ? "\nconst _router = createRouter([route('/', () => App)]);\nvoid _router;\n" : '';
-
-  const mainTsx = `${mainImports.join('\n')}
-${routerNote}
-function App() {
-  const [count, setCount] = signal(0);
-
-  return (
-    <main class="mx-auto max-w-xl p-8 space-y-4">
+  const home = `<main class="mx-auto max-w-xl p-8 space-y-4">
       <h1 class="text-3xl font-semibold tracking-tight">${iconEl}${name}</h1>
       <p class="opacity-80">Edit <code>src/main.tsx</code> and save to reload.</p>
       ${buttonEl}
-    </main>
+    </main>`;
+  const page = (component: string) => `function ${component}() {
+  const [count, setCount] = signal(0);
+
+  return (
+    ${home}
   );
 }
+`;
 
+  const app = hasRouter
+    ? `${page('Home')}
+const About = () => (
+  <main class="mx-auto max-w-xl p-8 space-y-4">
+    <h1 class="text-3xl font-semibold tracking-tight">About</h1>
+    <p>Add a page: write a component, and a Route for it below.</p>
+  </main>
+);
+
+const Shell = () => (
+  <>
+    <nav class="mx-auto flex max-w-xl gap-4 px-8 pt-8 underline" aria-label="Main">
+      <Link to="/">Home</Link>
+      <Link to="/about">About</Link>
+    </nav>
+    <Outlet />
+  </>
+);
+
+const App = () => (
+  <Router notFound={{ view: () => <h1>There is no such page</h1>, title: 'Not found' }}>
+    <Route path="/" view={Shell}>
+      <Route path="/" view={Home} title=${JSON.stringify(name)} />
+      <Route path="/about" view={About} title="About" />
+    </Route>
+  </Router>
+);
+`
+    : page('App');
+
+  const mainTsx = `${mainImports.join('\n')}
+
+${app}
 const root = document.getElementById('app');
 if (root) render(() => <App />, root);
 `;
@@ -246,6 +277,7 @@ if (root) render(() => <App />, root);
           moduleResolution: 'bundler',
           jsx: 'preserve',
           jsxImportSource: '@brishstack/js',
+          types: ['vite/client'],
           strict: true,
           noEmit: true,
           skipLibCheck: true,
@@ -255,8 +287,8 @@ if (root) render(() => <App />, root);
       null,
       2,
     )}\n`,
-    'vite.config.ts': `import { brishstack } from '@brishstack/compiler/vite';
-import { css } from '@brishstack/css/vite';
+    'vite.config.ts': `import brishstack from '@brishstack/compiler/vite';
+import { brishstackCss as css } from '@brishstack/css/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -332,6 +364,7 @@ function renderMinimal({ name, extras = [] }: TemplateRenderOptions): Record<str
           moduleResolution: 'bundler',
           jsx: 'preserve',
           jsxImportSource: '@brishstack/js',
+          types: ['vite/client'],
           strict: true,
           noEmit: true,
           skipLibCheck: true,
@@ -341,7 +374,7 @@ function renderMinimal({ name, extras = [] }: TemplateRenderOptions): Record<str
       null,
       2,
     )}\n`,
-    'vite.config.ts': `import { brishstack } from '@brishstack/compiler/vite';
+    'vite.config.ts': `import brishstack from '@brishstack/compiler/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({

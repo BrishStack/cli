@@ -47,7 +47,7 @@ describe('templates', () => {
     expect(files['src/app.css']).toContain('--radius-control: 0.75rem;');
     expect(files['src/app.css']).toContain('jade');
     expect(files['src/main.tsx']).toContain("import { Button } from '@brishstack/ui/button';");
-    expect(files['src/main.tsx']).toContain("import { createRouter, route } from '@brishstack/router/core';");
+    expect(files['src/main.tsx']).toContain("import { Link, Outlet, Route, Router } from '@brishstack/router';");
   });
 });
 
