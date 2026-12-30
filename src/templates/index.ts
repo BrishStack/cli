@@ -238,7 +238,7 @@ const About = () => (
   </main>
 );
 
-const Shell = () => (
+const Layout = () => (
   <>
     <nav class="mx-auto flex max-w-xl gap-4 px-8 pt-8 underline" aria-label="Main">
       <Link to="/">Home</Link>
@@ -250,7 +250,7 @@ const Shell = () => (
 
 const App = () => (
   <Router notFound={{ view: () => <h1>There is no such page</h1>, title: 'Not found' }}>
-    <Route path="/" view={Shell}>
+    <Route path="/" view={Layout}>
       <Route path="/" view={Home} title=${JSON.stringify(name)} />
       <Route path="/about" view={About} title="About" />
     </Route>
