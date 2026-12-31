@@ -15,7 +15,7 @@
     "type": "git",
     "url": "git+https://github.com/BrishStack/cli.git"
   },
-  "homepage": "https://github.com/BrishStack/cli#readme",
+  "homepage": "https://docs.brishstack.com/cli",
   "bugs": {
     "url": "https://github.com/BrishStack/cli/issues"
   },

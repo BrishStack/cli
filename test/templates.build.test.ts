@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { renderTemplate } from '../src/templates/index.js';
 
-// The packages are not on npm yet: those of the docs repository beside this one, where it is there.
+// Without a download: the packages of the docs repository beside this one, where it is there.
 // `npm run check:packed` does the same with a real install.
 const docs = fileURLToPath(new URL('../../docs/node_modules', import.meta.url));
 const own = fileURLToPath(new URL('../node_modules', import.meta.url));

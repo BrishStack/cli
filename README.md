@@ -1,10 +1,14 @@
+<img src="https://raw.githubusercontent.com/BrishStack/cli/main/logo/cli.svg" alt="" width="72" height="72">
+
 # @brishstack/cli
 
 One command for BrishStack projects: start one, add to it, run it, check it and upgrade it.
 
-## Status
+[![npm version](https://img.shields.io/npm/v/@brishstack/cli)](https://www.npmjs.com/package/@brishstack/cli)
+[![Checks](https://github.com/BrishStack/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BrishStack/cli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/npm/l/@brishstack/cli)](https://github.com/BrishStack/cli/blob/main/LICENSE)
 
-The first release is `0.1.0`. Until `1.0.0`, a minor release may change the commands.
+[Documentation](https://docs.brishstack.com/cli) · [Get started](https://docs.brishstack.com/start)
 
 ## Start a project
 
@@ -58,6 +62,16 @@ npx brishstack
 - `add` changes a Vite config only when it has a plain `plugins: [...]` list, and a `tsconfig.json` only when it has no comments.
 - Not tried on Windows.
 
+## Status
+
+Version `0.x`: the API can still change in a minor release, and the [changelog](https://github.com/BrishStack/cli/blob/main/CHANGELOG.md) says how. Every change is tried by making a project from each template. See [versions](https://github.com/BrishStack/.github/blob/main/VERSIONING.md) and [compatibility](https://github.com/BrishStack/.github/blob/main/COMPATIBILITY.md).
+
+## Help and contributing
+
+- Questions, problems and ideas: [how to get help](https://github.com/BrishStack/.github/blob/main/SUPPORT.md)
+- Security problems: [report them in private](https://github.com/BrishStack/.github/blob/main/SECURITY.md)
+- Changes: [how to contribute](https://github.com/BrishStack/.github/blob/main/CONTRIBUTING.md)
+
 ## Development
 
 ```sh
@@ -67,13 +81,6 @@ npm run build
 npm run check:packed   # installs the packed packages, and starts, installs and builds every template
 ```
 
-## Help and versions
-
-- [Help and feedback](https://github.com/BrishStack/.github/blob/main/SUPPORT.md): tell us how it went, also when nothing broke
-- [Versions](https://github.com/BrishStack/.github/blob/main/VERSIONING.md), [compatibility](https://github.com/BrishStack/.github/blob/main/COMPATIBILITY.md) and the [roadmap](https://github.com/BrishStack/.github/blob/main/ROADMAP.md)
-- [Security](https://github.com/BrishStack/.github/blob/main/SECURITY.md): report a problem in private
-- [Contributing](https://github.com/BrishStack/.github/blob/main/CONTRIBUTING.md) and [who decides](https://github.com/BrishStack/.github/blob/main/GOVERNANCE.md)
-
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/BrishStack/cli/blob/main/LICENSE)
