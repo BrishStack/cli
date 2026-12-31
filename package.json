@@ -24,8 +24,8 @@
     "node": ">=22"
   },
   "bin": {
-    "brishstack": "./dist/index.js",
-    "bstack": "./dist/index.js"
+    "brishstack": "dist/index.js",
+    "bstack": "dist/index.js"
   },
   "exports": {
     ".": {

@@ -23,7 +23,7 @@
     "node": ">=22"
   },
   "bin": {
-    "create-brishstack": "./index.js"
+    "create-brishstack": "index.js"
   },
   "files": [
     "index.js"
