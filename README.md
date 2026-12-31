@@ -4,7 +4,7 @@ One command for BrishStack projects: start one, add to it, run it, check it and 
 
 ## Status
 
-**Not released.** Every command works with the packages as they are today.
+The first release is `0.1.0`. Until `1.0.0`, a minor release may change the commands.
 
 ## Start a project
 
