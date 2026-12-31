@@ -247,6 +247,13 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     ...(themeRadius === undefined ? {} : { themeRadius }),
   });
 
+  const pm: PackageManager = (pmOverride as PackageManager | undefined) ?? detectPM(cwd);
+  if (pm === 'yarn') {
+    // Without a node_modules folder, TypeScript 7 finds no types and no shared settings.
+    files['.yarnrc.yml'] = 'nodeLinker: node-modules\n';
+    files['.gitignore'] += '.yarn/install-state.gz\n';
+  }
+
   mkdirSync(targetDir, { recursive: true });
   for (const [relPath, content] of Object.entries(files)) {
     const fullPath = join(targetDir, relPath);
@@ -254,7 +261,6 @@ export async function run(argv: string[], cwd: string = process.cwd()): Promise<
     writeFileSync(fullPath, content, 'utf8');
   }
 
-  const pm: PackageManager = (pmOverride as PackageManager | undefined) ?? detectPM(cwd);
   let installed = false;
   let gitInitialized = false;
 

@@ -523,6 +523,7 @@ function renderLibrary({ name }: TemplateRenderOptions): Record<string, string> 
         devDependencies: {
           '@brishstack/tsconfig': TOOLS['@brishstack/tsconfig'],
           typescript: TOOLS.typescript,
+          vite: TOOLS.vite,
           vitest: '^5.0.0',
         },
       },

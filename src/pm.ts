@@ -71,8 +71,12 @@ export function upgradeCommands(pm: PackageManager, packages: string[], devPacka
 }
 
 /** Runs a command of the package manager. On Windows those are `.cmd` files, which only a shell starts. */
-export const runCommand = ({ cmd, args }: CommandSpec, cwd: string, isQuiet = false): number =>
-  spawnSync(cmd, args, { cwd, stdio: isQuiet ? 'ignore' : 'inherit', shell: process.platform === 'win32' }).status ?? 1;
+export function runCommand({ cmd, args }: CommandSpec, cwd: string, isQuiet = false): number {
+  const stdio = isQuiet ? 'ignore' : 'inherit';
+  const { status, error } = spawnSync(cmd, args, { cwd, stdio, shell: process.platform === 'win32' });
+  if (error) console.error(`Could not start ${cmd}: ${error.message}`);
+  return status ?? 1;
+}
 
 /** Format a command spec as a shell-friendly display string. */
 export function formatCommand(spec: CommandSpec): string {

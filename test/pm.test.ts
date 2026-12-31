@@ -1,8 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { detectPM, formatCommand, installCommand, type PackageManager, upgradeCommands } from '../src/pm.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  detectPM,
+  formatCommand,
+  installCommand,
+  type PackageManager,
+  runCommand,
+  upgradeCommands,
+} from '../src/pm.js';
 
 const dirs: string[] = [];
 const makeDir = (files: Record<string, string> = {}) => {
@@ -17,6 +24,13 @@ afterEach(() => {
 });
 
 describe('pm', () => {
+  it.skipIf(process.platform === 'win32')('says so when a command cannot be started', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(runCommand({ cmd: 'no-such-manager', args: [] }, makeDir())).toBe(1);
+    expect(error.mock.calls.join()).toContain('Could not start no-such-manager');
+    error.mockRestore();
+  });
+
   it('detects package managers from lockfiles', () => {
     expect(detectPM(makeDir({ 'pnpm-lock.yaml': '' }))).toBe('pnpm');
     expect(detectPM(makeDir({ 'yarn.lock': '' }))).toBe('yarn');

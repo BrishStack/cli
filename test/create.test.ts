@@ -120,6 +120,24 @@ describe('create command', () => {
     expect(readFileSync(join(projectDir, 'tsconfig.json'), 'utf8')).toContain('"@brishstack/tsconfig"');
   });
 
+  it('gives Yarn a node_modules folder, where TypeScript finds the packages', async () => {
+    const root = makeTmp();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const flags = ['--template', 'minimal', '--no-install', '--no-git', '--yes', '--json'];
+
+    expect(await run(['with-yarn', ...flags, '--pm', 'yarn'], root)).toBe(0);
+    expect(readFileSync(join(root, 'with-yarn/.yarnrc.yml'), 'utf8')).toBe('nodeLinker: node-modules\n');
+    expect(readFileSync(join(root, 'with-yarn/.gitignore'), 'utf8')).toContain('.yarn/install-state.gz\n');
+
+    expect(await run(['with-npm', ...flags, '--pm', 'npm'], root)).toBe(0);
+    expect(existsSync(join(root, 'with-npm/.yarnrc.yml'))).toBe(false);
+  });
+
+  it('names vite in the library, which vitest asks for and Yarn does not add', () => {
+    const pkg = JSON.parse(renderTemplate({ name: 'lib', template: 'library' })['package.json'] ?? '{}');
+    expect(pkg.devDependencies).toHaveProperty('vite');
+  });
+
   it('scaffolds a docs template with softNav enabled', async () => {
     const root = makeTmp();
     const code = await run(['my-docs', '--template', 'docs', '--no-install', '--no-git', '--yes'], root);
