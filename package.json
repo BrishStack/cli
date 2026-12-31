@@ -1,6 +1,6 @@
 {
   "name": "@brishstack/cli",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "One command for BrishStack projects: start, add, run, check and upgrade.",
   "keywords": [
     "brishstack",

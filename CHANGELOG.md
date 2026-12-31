@@ -1,5 +1,11 @@
 # @brishstack/cli
 
+## 0.1.3
+
+### Patch Changes
+
+- 3ee9df3: New projects work with Yarn: they get a `node_modules` folder, and the `library` template names `vite`, which its tests need. A package manager that cannot be started is named.
+
 ## 0.1.2
 
 ### Patch Changes
