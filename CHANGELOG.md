@@ -1,5 +1,11 @@
 # @brishstack/cli
 
+## 0.1.2
+
+### Patch Changes
+
+- 2e9eb20: A shorter README, with the guides at https://docs.brishstack.com/cli.
+
 ## 0.1.1
 
 ### Patch Changes
