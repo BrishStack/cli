@@ -1,6 +1,6 @@
 {
   "name": "create-brishstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Starts a new BrishStack project: npm create brishstack.",
   "keywords": [
     "brishstack",
@@ -29,7 +29,7 @@
     "index.js"
   ],
   "dependencies": {
-    "@brishstack/cli": "0.1.0"
+    "@brishstack/cli": "0.1.1"
   },
   "publishConfig": {
     "access": "public",

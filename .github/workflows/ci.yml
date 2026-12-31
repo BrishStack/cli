@@ -40,11 +40,7 @@ jobs:
       - run: npm run build
         env:
           TSC: ${{ runner.temp }}/ts/node_modules/.bin/tsc
-      - name: What a user gets
-        run: |
-          # Until the packages that a new project asks for are on npm, there is nothing to install.
-          if npm view @brishstack/press name >/dev/null 2>&1; then npm run check:packed
-          else echo "::warning::The packages of BrishStack are not on npm yet: check:packed did not run."; fi
+      - run: npm run check:packed
 
   latest-toolchain:
     name: Latest npm (release toolchain)
@@ -60,11 +56,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: What a user gets
-        run: |
-          # Until the packages that a new project asks for are on npm, there is nothing to install.
-          if npm view @brishstack/press name >/dev/null 2>&1; then npm run check:packed
-          else echo "::warning::The packages of BrishStack are not on npm yet: check:packed did not run."; fi
+      - run: npm run check:packed
       - run: npm pack --dry-run
 
   check:
